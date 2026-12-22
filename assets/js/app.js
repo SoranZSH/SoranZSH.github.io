@@ -130,41 +130,6 @@
   }
 
   /* ---------- 约会助理：规则回放（真实批次数据，按 v1.2 规则复算） ---------- */
-  function initReplay(root, print) {
-    const box = $(root, '#replay');
-    const data = readJSON(root, '#replay-data');
-    if (!box || !data) return;
-    const list = $(box, '.replay-list');
-    const summary = $(box, '.replay-summary');
-    const tabs = $$(box, '[data-rule]');
-    const label = { pass: '仍过线', venue: '降权后落线', gate: '闸门剔除' };
-    function render(rule) {
-      tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.rule === rule)));
-      const v2 = rule === 'v12';
-      let shown = 0;
-      list.innerHTML = data.items.map(it => {
-        const ok = v2 ? it.status === 'pass' : true;
-        if (ok) shown++;
-        const score = !v2 ? it.old.toFixed(1) : it.status === 'gate' ? `<s title="历史分">${it.old.toFixed(1)}</s><span class="gate-score">不进入评分</span>` : it.status === 'venue' ? `<s>${it.old.toFixed(1)}</s> ${it.new.toFixed(1)}` : it.old.toFixed(1);
-        const badge = v2 ? `<span class="rp-badge rp-${it.status}">${label[it.status]}</span>` : '<span class="rp-badge rp-pass">推荐</span>';
-        const why = v2 && it.reason ? `<span class="rp-why">${it.reason}</span>` : '';
-        return `<li class="${ok ? (v2 && it.reason ? 'rp-unresolved' : '') : 'rp-out'}"><div class="rp-main"><strong>${it.title}</strong><span>${it.venue || '场地字段为空'} · ${it.cat}</span>${why}</div><div class="rp-score">${score}</div>${badge}</li>`;
-      }).join('');
-      summary.innerHTML = v2
-        ? `新规则下仍有 <b>${shown}</b> / ${data.items.length} 条过线（不等于适合约会）：${data.counts.gate} 条被约会适配闸门剔除，${data.counts.venue} 条因社区场地 ×0.8 落到 68 分线以下。`
-        : `旧规则（rubric v1.1.0）下，这一批 ${data.items.length} 条全部达到 68 分推荐线。`;
-    }
-    if (print) {
-      tabs.forEach(t => t.hidden = true);
-      list.insertAdjacentHTML('beforebegin', '<p class="mono rp-print-note">以下为 v1.2 规则复算结果（划线为旧分）</p>');
-      render('v12');
-      return;
-    }
-    tabs.forEach(t => t.addEventListener('click', () => render(t.dataset.rule)));
-    render('v11');
-  }
-
-  /* ---------- 案例目录高亮 ---------- */
   function initToc(root) {
     const links = $$(root, '.case-toc a');
     if (!links.length || !('IntersectionObserver' in window)) return;
@@ -176,22 +141,6 @@
     onCleanup(root, () => io.disconnect());
   }
 
-  // Set this URL after the independent Armillary website is published.
-  // Empty values preserve the disabled grey button in every entry point.
-  const projectURLs = { armillary: 'https://soranzsh.github.io/armillary/' };
-  function initProjectLinks(root) {
-    $$(root, '[data-project-link]').forEach(button => {
-      const url = projectURLs[button.dataset.projectLink];
-      if (!url || !/^https:\/\//.test(url)) return;
-      const link = document.createElement('a');
-      link.className = 'button outline';
-      link.href = url;
-      link.textContent = '访问独立网站 ↗︎';
-      link.target = '_blank';
-      link.rel = 'noopener';
-      button.replaceWith(link);
-    });
-  }
   const escapeText = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   function relationMarkup(item) {
@@ -218,61 +167,6 @@
     select(0);
   }
 
-  function dayMarkup(item, blocked) {
-    const sequence = item.sequence_note ? `<p class="sequence-note">${escapeText(item.sequence_note)}</p>` : '';
-    if (blocked) return `<p class="event-type">这次继续等</p><h3>${escapeText(item.time_exact || item.time)} · 场景 ${escapeText(item.scene)}</h3><p class="event-reason">${escapeText(item.reason)}</p><p>模拟日志记录了这次等待的原因。</p>${sequence}`;
-    return `<p class="event-type">场景 ${escapeText(item.scene)} / ${escapeText(item.state)}</p><h3>${escapeText(item.time_exact || item.time)} · ${escapeText(item.scene_name)}</h3><blockquote class="mom-line">${escapeText(item.line)}</blockquote><dl class="ledger-values"><div><dt>饮水账</dt><dd>${item.water}<small> 有效分钟</small></dd></div><div><dt>久坐账</dt><dd>${item.sitting}<small> 有效分钟</small></dd></div></dl><p class="event-reason">出现依据 · ${escapeText(item.basis)}</p><p class="event-outcome">模拟中的后续记录 · ${escapeText(item.outcome)}${item.outcome_how ? '（'+escapeText(item.outcome_how)+'）' : ''}</p>${sequence}`;
-  }
-  function initDay(root, print) {
-    const box = $(root, '#day-demo');
-    const data = readJSON(root, '#day-data');
-    if (!box || !data) return;
-    const output = $(box, '.day-output');
-    const events = $(box, '.day-events');
-    if (print) {
-      $(box, '.choice-row').remove();
-      events.remove();
-      output.innerHTML = data.flashes.map(item => `<article class="print-event">${dayMarkup(item, false)}</article>`).join('') +
-        '<article class="print-event"><h3>暂缓记录汇总</h3><ul>' + Object.entries(data.summary.blocked_by).map(([reason,count]) => `<li>${escapeText(reason)} · ${count} 条</li>`).join('') + '</ul><p>记录已按原因与时间去重。</p></article>';
-      return;
-    }
-    let mode = 'shown';
-    function setMode(next) {
-      mode = next;
-      const blocked = mode === 'blocked';
-      const items = blocked ? data.blocked : data.flashes;
-      $$(box, '[data-day-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.dayMode === mode)));
-      events.replaceChildren();
-      const buttons = items.map((item, i) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = item.time;
-        button.setAttribute('aria-label', `${item.time_exact || item.time} ${blocked ? item.reason : item.scene_name}`);
-        button.addEventListener('click', () => select(i));
-        button.addEventListener('keydown', event => {
-          let target = i;
-          if (event.key === 'ArrowRight') target = (i + 1) % items.length;
-          else if (event.key === 'ArrowLeft') target = (i + items.length - 1) % items.length;
-          else if (event.key === 'Home') target = 0;
-          else if (event.key === 'End') target = items.length - 1;
-          else return;
-          event.preventDefault();
-          select(target);
-          buttons[target].focus();
-        });
-        events.appendChild(button);
-        return button;
-      });
-      function select(i) {
-        buttons.forEach((button,j) => button.setAttribute('aria-pressed', String(j === i)));
-        output.innerHTML = dayMarkup(items[i], blocked);
-      }
-      select(0);
-    }
-    $$(box, '[data-day-mode]').forEach(button => button.addEventListener('click', () => setMode(button.dataset.dayMode)));
-    setMode('shown');
-  }
-
   function init(root, opts) {
     root = root || document;
     (cleanups.get(root) || []).forEach(fn => fn());
@@ -281,10 +175,7 @@
     if (!print) initDialog(root);
     initStages(root, print);
     initPractice(root, print);
-    initReplay(root, print);
-    initProjectLinks(root);
     initRelations(root, print);
-    initDay(root, print);
     if (!print) initToc(root);
     if (print) $$(root, 'details').forEach(d => d.open = true);
   }
