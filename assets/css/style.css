@@ -664,3 +664,6 @@
  .bench.two td:last-child::before,.bench.three td:last-child::before{display:block}
 }
 @media print{.film-grid figure,.lessons li{break-inside:avoid}}
+
+/* v0.8.0：岗位雷达、网申助手 */
+.cover-job-radar,.cover-apply-assistant{background:#151a20}
